@@ -7,19 +7,20 @@
     const r = await P().Filesystem.writeFile({ path: 'avin/' + name, data: base64, directory: 'CACHE', recursive: true });
     return r.uri;
   }
+
   window.AvinApp = {
-    // ذخیره تصویر: اول در پوشه Documents/Avin، اگر نشد منوی اشتراک‌گذاری (ذخیره در گالری/فایل‌ها)
+    // ذخیره مستقیم در گالری؛ در صورت خطا هرگز منوی اشتراک‌گذاری باز نمی‌شود.
     async saveImageToGallery(base64, filename) {
-      try {
-        await P().Filesystem.writeFile({ path: 'Avin/' + filename, data: base64, directory: 'DOCUMENTS', recursive: true });
-        return true;
-      } catch (e) {
-        const uri = await writeCache(base64, filename);
-        await P().Share.share({ title: 'ذخیره تصویر', files: [uri], dialogTitle: 'ذخیره تصویر' });
-        return true;
+      const gallery = P().AvinGallery;
+      if (!gallery || typeof gallery.saveImage !== 'function') {
+        throw new Error('gallery-plugin-unavailable');
       }
+      const result = await gallery.saveImage({ data: base64, filename: filename, mimeType: 'image/png' });
+      if (!result || result.success !== true) throw new Error('native-gallery-save-failed');
+      return true;
     },
-    // ارسال تصاویر با MIME واقعی؛ اصلاح نوع کلی اشتراک‌گذاری چند تصویر در مرحله ساخت APK انجام می‌شود.
+
+    // مسیر ارسال مستقل از ذخیره در گالری باقی می‌ماند.
     async shareFiles(json, title) {
       const items = JSON.parse(json);
       if (!Array.isArray(items) || !items.length) throw new Error('تصویری برای ارسال وجود ندارد.');

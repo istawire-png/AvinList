@@ -194,11 +194,13 @@ body.final-preview .main{gap:0}
 .paper.editing .paper-part.selected{outline:2px solid var(--accent)}
 .paper.editing .p-table{cursor:grab}.paper.editing .p-table table{pointer-events:none}
 .paper:not(.editing) .paper-part{cursor:default; user-select:text; touch-action:auto}
-.layout-move-pad{display:none;position:absolute;z-index:100;grid-template-columns:repeat(3,30px);grid-template-rows:repeat(3,30px);gap:3px;padding:5px;border:1px solid rgba(8,127,104,.45);border-radius:12px;background:rgba(255,255,255,.96);box-shadow:0 5px 18px rgba(0,0,0,.24);direction:ltr;touch-action:manipulation}
+.layout-move-pad{display:none;position:absolute;z-index:100;grid-template-columns:repeat(3,30px) auto;grid-template-rows:repeat(3,30px);gap:3px;padding:5px;border:1px solid rgba(8,127,104,.45);border-radius:12px;background:rgba(255,255,255,.96);box-shadow:0 5px 18px rgba(0,0,0,.24);direction:ltr;touch-action:manipulation;align-items:center}
 .layout-move-pad.visible{display:grid}
 .layout-move-pad button{width:30px;height:30px;border:0;border-radius:8px;background:#087f68;color:#fff;font-size:17px;font-weight:900;line-height:1;cursor:pointer;display:grid;place-items:center;padding:0}
 .layout-move-pad button:active{background:#065f4e;transform:scale(.94)}
 .layout-move-pad .pad-up{grid-column:2;grid-row:1}.layout-move-pad .pad-left{grid-column:1;grid-row:2}.layout-move-pad .pad-center{grid-column:2;grid-row:2;background:#e8f3f0;color:#087f68;font-size:10px}.layout-move-pad .pad-right{grid-column:3;grid-row:2}.layout-move-pad .pad-down{grid-column:2;grid-row:3}
+.layout-move-pad .layout-exit{grid-column:4;grid-row:2;width:auto;min-width:112px;height:34px;padding:0 9px;margin-left:5px;background:#b42318;color:#fff;font-family:inherit;font-size:11px;font-weight:800;white-space:nowrap;direction:rtl}
+.layout-move-pad .layout-exit:active{background:#8f1c13}
 .paper:not(.editing) .layout-move-pad{display:none!important}
 #layoutToggle[aria-pressed="true"]{background:var(--primary)!important;color:#fff;border-color:transparent}
 
@@ -1594,9 +1596,16 @@ function renderPaper(){
             <button type="button" class="pad-left" data-move="left" aria-label="چپ">←</button>
             <button type="button" class="pad-center" tabindex="-1" aria-hidden="true">✥</button>
             <button type="button" class="pad-right" data-move="right" aria-label="راست">→</button>
-            <button type="button" class="pad-down" data-move="down" aria-label="پایین">↓</button>`;
+            <button type="button" class="pad-down" data-move="down" aria-label="پایین">↓</button>
+            <button type="button" class="layout-exit" data-layout-exit aria-label="خاموش کردن ویرایش چیدمان">ویرایش چیدمان: خاموش</button>`;
         movePad.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); });
         movePad.addEventListener('click', e => {
+            const exitButton = e.target.closest('button[data-layout-exit]');
+            if (exitButton) {
+                e.preventDefault(); e.stopPropagation();
+                toggleLayout();
+                return;
+            }
             const button = e.target.closest('button[data-move]');
             if (!button) return;
             e.preventDefault(); e.stopPropagation();
@@ -2031,7 +2040,11 @@ async function downloadImage() {
         else toast('تصویرها دانلود شدند؛ برای ذخیره مستقیم در گالری، نسخه اندروید به پل MediaStore نیاز دارد.');
     } catch(e) {
         console.error(e);
-        toast(e.message === 'export-libraries-not-loaded' ? 'کتابخانه‌های خروجی تصویر بارگذاری نشده‌اند؛ اتصال اینترنت را بررسی کنید.' : 'ساخت تصویر ناموفق بود؛ تصویر لوگو یا سربرگ را بررسی کنید.');
+        toast(e.message === 'export-libraries-not-loaded'
+            ? 'کتابخانه‌های خروجی تصویر بارگذاری نشده‌اند؛ اتصال اینترنت را بررسی کنید.'
+            : (e.message === 'native-gallery-save-failed' || e.message === 'gallery-plugin-unavailable'
+                ? 'ذخیره تصویر در گالری انجام نشد؛ مجوز یا قابلیت ذخیره‌سازی اندروید را بررسی کنید.'
+                : 'ساخت تصویر ناموفق بود؛ تصویر لوگو یا سربرگ را بررسی کنید.'));
     }
 }
 async function shareImage() {
