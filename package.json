@@ -1,0 +1,15 @@
+{
+  "name": "avin-pricelist",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/cli": "^6.2.0",
+    "@capacitor/core": "^6.2.0",
+    "@capacitor/filesystem": "^6.0.2",
+    "@capacitor/share": "^6.0.3",
+    "html-to-image": "1.11.11",
+    "html2canvas": "1.4.1",
+    "xlsx": "0.18.5"
+  }
+}
