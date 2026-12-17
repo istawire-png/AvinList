@@ -844,7 +844,7 @@ body{
 <div aria-label="معرفی کسب‌وکار" aria-modal="true" class="settings-modal settings-modal-business" role="dialog">
 <div class="settings-modal-head">
 <span class="settings-modal-caption">معرفی کسب‌وکار</span>
-<button class="settings-close" onclick="finishSettingsAndReturn()" type="button">✓ ذخیره</button>
+<button class="settings-close" onclick="cancelSettingsAndReturn()" type="button">↩ برگشت</button>
 </div>
 <div class="ins-card glass" id="businessSettingsCard">
 <div class="ins-title">معرفی کسب‌وکار</div>
@@ -869,7 +869,7 @@ body{
 <div aria-label="تنظیم لوگو" aria-modal="true" class="settings-modal settings-modal-logo" role="dialog">
 <div class="settings-modal-head">
 <span class="settings-modal-caption">تنظیم لوگو</span>
-<button class="settings-close" onclick="finishSettingsAndReturn()" type="button">✓ ذخیره</button>
+<button class="settings-close" onclick="cancelSettingsAndReturn()" type="button">↩ برگشت</button>
 </div>
 <div class="ins-card glass" id="logoSettingsCard">
 <div class="ins-title">تنظیم لوگو</div>
@@ -900,7 +900,7 @@ body{
 <div aria-label="تنظیم ستون‌ها" aria-modal="true" class="settings-modal settings-modal-columns" role="dialog">
 <div class="settings-modal-head">
 <span class="settings-modal-caption">تنظیم ستون‌ها</span>
-<button class="settings-close" onclick="finishSettingsAndReturn()" type="button">✓ ذخیره</button>
+<button class="settings-close" onclick="cancelSettingsAndReturn()" type="button">↩ برگشت</button>
 </div>
 <div class="ins-card glass" id="columnSettingsCard">
 <div class="ins-title">ستون‌های جدول</div>
@@ -915,7 +915,7 @@ body{
 <div aria-label="قالب‌ها" aria-modal="true" class="settings-modal settings-modal-templates" role="dialog">
 <div class="settings-modal-head">
 <span class="settings-modal-caption">قالب‌ها</span>
-<button class="settings-close" onclick="finishSettingsAndReturn()" type="button">✓ ذخیره</button>
+<button class="settings-close" onclick="cancelSettingsAndReturn()" type="button">↩ برگشت</button>
 </div>
 <div class="ins-card glass" id="templateSettingsCard">
 <div class="ins-title">قالب‌ها</div>
@@ -1060,6 +1060,60 @@ function setBusinessData(data = {}) {
     Object.entries(data).forEach(([id, value]) => { if ($(id) && value !== undefined && value !== null) $(id).value = value; });
 }
 let settingsPageScrollY = 0;
+let settingsDraftSnapshot = null;
+function captureSettingsSnapshot() {
+    settingsDraftSnapshot = {
+        rows: JSON.parse(JSON.stringify(rows)),
+        tableColumns: JSON.parse(JSON.stringify(tableColumns)),
+        currentTemplate,
+        rowsPerPage,
+        businessData: getBusinessData(),
+        mediaAssets: { ...mediaAssets },
+        headerImageShape,
+        logoTransform: { ...logoTransform },
+        logoHiddenByUser,
+        pageHistory: JSON.parse(JSON.stringify(pageHistory)),
+        historyIndex,
+        storage: {
+            draft: localStorage.getItem('avin_working_draft_v1'),
+            rowsPerPage: localStorage.getItem('avin_rowsPerPage'),
+            headerImageShape: localStorage.getItem('avin_headerImageShape')
+        }
+    };
+}
+function restoreSettingsSnapshot() {
+    if (!settingsDraftSnapshot) return;
+    const s = settingsDraftSnapshot;
+    rows = JSON.parse(JSON.stringify(s.rows));
+    tableColumns = JSON.parse(JSON.stringify(s.tableColumns));
+    currentTemplate = s.currentTemplate;
+    rowsPerPage = s.rowsPerPage;
+    setBusinessData(s.businessData);
+    mediaAssets = { ...s.mediaAssets };
+    headerImageShape = s.headerImageShape;
+    logoTransform = { ...s.logoTransform };
+    logoHiddenByUser = s.logoHiddenByUser;
+    pageHistory = JSON.parse(JSON.stringify(s.pageHistory));
+    historyIndex = s.historyIndex;
+    if ($('rowsPerPageInput')) $('rowsPerPageInput').value = rowsPerPage;
+    if ($('logoScale')) $('logoScale').value = logoTransform.scale;
+    if ($('headerImageShapeSelect')) $('headerImageShapeSelect').value = headerImageShape;
+    renderColumnSettings();
+    renderPaper();
+    const restoreStorage = (key, value) => {
+        if (value === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, value);
+    };
+    restoreStorage('avin_working_draft_v1', s.storage.draft);
+    restoreStorage('avin_rowsPerPage', s.storage.rowsPerPage);
+    restoreStorage('avin_headerImageShape', s.storage.headerImageShape);
+    settingsDraftSnapshot = null;
+}
+function cancelSettingsAndReturn() {
+    restoreSettingsSnapshot();
+    closeSettingsModal();
+    toast('تغییرات این بخش ذخیره نشد.');
+}
 function lockSettingsPageScroll() {
     if (document.body.classList.contains('settings-open')) return;
     settingsPageScrollY = window.scrollY || window.pageYOffset || 0;
@@ -1106,6 +1160,7 @@ function openSettingsMenu() {
 function openSettingsModal(section) {
     document.querySelectorAll('.settings-modal-back.show').forEach(el => el.classList.remove('show'));
     lockSettingsPageScroll();
+    captureSettingsSnapshot();
     const modal = $('settingsModal-' + section);
     if (modal) {
         modal.classList.add('show');
