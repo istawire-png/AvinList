@@ -1,252 +1,214 @@
-
 name: Build APK
-
 on:
   workflow_dispatch:
-
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
-
       - run: npm install
-
-      # اصلاح ارسال هم‌زمان چند تصویر
       - name: Fix multi-image sharing MIME type
         run: |
           python3 - <<'PY'
           from pathlib import Path
           import re
 
-          source = Path(
-              'node_modules/@capacitor/share/android/src/main/java/com/capacitorjs/plugins/share/SharePlugin.java'
-          )
-
-          if not source.is_file():
-              raise SystemExit('Capacitor SharePlugin.java not found.')
+          candidates = [
+              Path('node_modules/@capacitor/share/android/src/main/java/com/capacitorjs/plugins/share/SharePlugin.java'),
+          ]
+          source = next((p for p in candidates if p.is_file()), None)
+          if source is None:
+              raise SystemExit('Capacitor SharePlugin.java was not found; refusing to build an APK with the old sharing behavior.')
 
           code = source.read_text(encoding='utf-8')
-
           pattern = re.compile(
               r'if\s*\(\s*type\s*==\s*null\s*\|\|\s*filesList\.size\(\)\s*>\s*1\s*\)\s*\{\s*type\s*=\s*"\*/\*"\s*;\s*\}',
               re.MULTILINE
           )
-
           replacement = '''if (type == null) {
                               type = "*/*";
                           } else if (filesList.size() > 1 && type.startsWith("image/")) {
                               type = "image/*";
                           }'''
-
           code, count = pattern.subn(replacement, code, count=1)
-
           if count != 1:
-              raise SystemExit('Sharing MIME patch failed.')
-
+              raise SystemExit('The expected Capacitor SharePlugin MIME block was not found. APK build stopped to avoid producing an uncorrected APK.')
           source.write_text(code, encoding='utf-8')
-          print('Multi-image sharing fixed.')
+          print('Patched multi-image sharing MIME type to image/*.')
           PY
-
-      # آماده‌سازی فایل‌های برنامه
       - name: Prepare www
         run: |
           mkdir -p www/libs
           cp index.html native-bridge.js www/
           cp node_modules/xlsx/dist/xlsx.full.min.js www/libs/
           cp node_modules/html2canvas/dist/html2canvas.min.js www/libs/
-
           H=node_modules/html-to-image/dist/html-to-image.min.js
-          if [ ! -f "$H" ]; then
-            H=node_modules/html-to-image/dist/html-to-image.js
-          fi
-
+          if [ ! -f "$H" ]; then H=node_modules/html-to-image/dist/html-to-image.js; fi
           cp "$H" www/libs/html-to-image.min.js
-
       - run: npx cap add android
-
-      # افزونه بومی ذخیره مستقیم در گالری
       - name: Add native Avin gallery saver
         run: |
-          mkdir -p android/app/src/main/java/com/avin/pricelist
+          MAIN=$(find android/app/src/main/java -name MainActivity.java | head -1)
+          if [ -z "$MAIN" ]; then echo "MainActivity.java not found"; exit 1; fi
+          PKG=$(dirname "$MAIN")
+          PKGNAME=$(grep -m1 '^package ' "$MAIN" | sed 's/package \(.*\);/\1/')
+          cat > "$PKG/AvinGalleryPlugin.java" <<'JAVA'
+          package PKGNAME_PLACEHOLDER;
 
-          cat > android/app/src/main/java/com/avin/pricelist/AvinGalleryPlugin.java <<'JAVA'
-          package com.avin.pricelist;
-
+          import android.Manifest;
           import android.content.ContentValues;
-          import android.provider.MediaStore;
+          import android.media.MediaScannerConnection;
+          import android.net.Uri;
           import android.os.Build;
           import android.os.Environment;
-          import android.net.Uri;
-          import android.content.ContentResolver;
-          import android.content.Context;
-          import android.Manifest;
-
+          import android.provider.MediaStore;
+          import android.util.Base64;
+          import com.getcapacitor.JSObject;
+          import com.getcapacitor.PermissionState;
           import com.getcapacitor.Plugin;
           import com.getcapacitor.PluginCall;
           import com.getcapacitor.PluginMethod;
           import com.getcapacitor.annotation.CapacitorPlugin;
           import com.getcapacitor.annotation.Permission;
-          import com.getcapacitor.JSObject;
-
+          import com.getcapacitor.annotation.PermissionCallback;
+          import java.io.File;
+          import java.io.FileOutputStream;
           import java.io.OutputStream;
-          import java.util.Base64;
 
-          @CapacitorPlugin(
-              name = "AvinGallery",
-              permissions = {
-                  @Permission(
-                      alias = "storage",
-                      strings = { Manifest.permission.WRITE_EXTERNAL_STORAGE }
-                  )
-              }
-          )
+          @CapacitorPlugin(name = "AvinGallery", permissions = {
+              @Permission(alias = "storage", strings = { Manifest.permission.WRITE_EXTERNAL_STORAGE })
+          })
           public class AvinGalleryPlugin extends Plugin {
-
               @PluginMethod
               public void saveImage(PluginCall call) {
-                  String base64 = call.getString("base64");
-                  String filename = call.getString("filename", "Avin.png");
-
-                  if (base64 == null || base64.isEmpty()) {
-                      call.reject("تصویر معتبر نیست.");
+                  if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P && getPermissionState("storage") != PermissionState.GRANTED) {
+                      requestPermissionForAlias("storage", call, "storagePermsCallback");
                       return;
                   }
+                  saveToGallery(call);
+              }
 
+              @PermissionCallback
+              private void storagePermsCallback(PluginCall call) {
+                  if (getPermissionState("storage") != PermissionState.GRANTED) {
+                      call.reject("مجوز ذخیره تصویر در حافظه صادر نشد.");
+                      return;
+                  }
+                  saveToGallery(call);
+              }
+
+              @PluginMethod
+              public void exitApp(PluginCall call) {
+                  call.resolve();
+                  getActivity().runOnUiThread(() -> getActivity().finishAffinity());
+              }
+
+              private void saveToGallery(PluginCall call) {
+                  String base64 = call.getString("data");
+                  if (base64 == null || base64.isEmpty()) base64 = call.getString("base64");
+                  String requestedName = call.getString("filename", "avin-image.png");
+                  if (base64 == null || base64.isEmpty()) {
+                      call.reject("داده تصویر خالی است.");
+                      return;
+                  }
+                  String filename = requestedName.replaceAll("[^A-Za-z0-9._-]", "_");
+                  if (!filename.toLowerCase().endsWith(".png")) filename += ".png";
+                  byte[] bytes;
                   try {
-                      String clean = base64.contains(",")
-                          ? base64.substring(base64.indexOf(",") + 1)
-                          : base64;
-
-                      byte[] bytes = Base64.getDecoder().decode(clean);
-
-                      ContentResolver resolver =
-                          getContext().getContentResolver();
-
-                      ContentValues values = new ContentValues();
-                      values.put(MediaStore.Images.Media.DISPLAY_NAME, filename);
-                      values.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
-
-                      if (Build.VERSION.SDK_INT >= 29) {
-                          values.put(
-                              MediaStore.Images.Media.RELATIVE_PATH,
-                              Environment.DIRECTORY_PICTURES + "/Avin"
-                          );
-                          values.put(
-                              MediaStore.Images.Media.IS_PENDING,
-                              1
-                          );
+                      bytes = Base64.decode(base64, Base64.DEFAULT);
+                  } catch (Exception e) {
+                      call.reject("خواندن اطلاعات تصویر ناموفق بود.", e);
+                      return;
+                  }
+                  try {
+                      Uri savedUri;
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                          ContentValues values = new ContentValues();
+                          values.put(MediaStore.Images.Media.DISPLAY_NAME, filename);
+                          values.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
+                          values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Avin");
+                          values.put(MediaStore.Images.Media.IS_PENDING, 1);
+                          Uri collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+                          savedUri = getContext().getContentResolver().insert(collection, values);
+                          if (savedUri == null) throw new Exception("ایجاد فایل در گالری ناموفق بود.");
+                          try (OutputStream output = getContext().getContentResolver().openOutputStream(savedUri)) {
+                              if (output == null) throw new Exception("باز کردن فایل گالری ناموفق بود.");
+                              output.write(bytes);
+                              output.flush();
+                          } catch (Exception writeError) {
+                              getContext().getContentResolver().delete(savedUri, null, null);
+                              throw writeError;
+                          }
+                          ContentValues ready = new ContentValues();
+                          ready.put(MediaStore.Images.Media.IS_PENDING, 0);
+                          getContext().getContentResolver().update(savedUri, ready, null, null);
+                      } else {
+                          File directory = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Avin");
+                          if (!directory.exists() && !directory.mkdirs()) throw new Exception("ساخت پوشه گالری ناموفق بود.");
+                          File outputFile = new File(directory, filename);
+                          try (FileOutputStream output = new FileOutputStream(outputFile)) {
+                              output.write(bytes);
+                              output.flush();
+                          }
+                          savedUri = Uri.fromFile(outputFile);
+                          MediaScannerConnection.scanFile(getContext(), new String[] { outputFile.getAbsolutePath() }, new String[] { "image/png" }, null);
                       }
-
-                      Uri uri = resolver.insert(
-                          MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                          values
-                      );
-
-                      if (uri == null) {
-                          call.reject("ذخیره تصویر در گالری انجام نشد.");
-                          return;
-                      }
-
-                      OutputStream stream = resolver.openOutputStream(uri);
-
-                      if (stream == null) {
-                          resolver.delete(uri, null, null);
-                          call.reject("امکان نوشتن تصویر وجود ندارد.");
-                          return;
-                      }
-
-                      stream.write(bytes);
-                      stream.close();
-
-                      if (Build.VERSION.SDK_INT >= 29) {
-                          ContentValues update = new ContentValues();
-                          update.put(
-                              MediaStore.Images.Media.IS_PENDING,
-                              0
-                          );
-                          resolver.update(uri, update, null, null);
-                      }
-
                       JSObject result = new JSObject();
                       result.put("success", true);
-                      result.put("uri", uri.toString());
-
+                      result.put("uri", savedUri.toString());
                       call.resolve(result);
-
                   } catch (Exception e) {
-                      call.reject("خطا در ذخیره تصویر: " + e.getMessage());
+                      call.reject("ذخیره تصویر در گالری ناموفق بود: " + e.getMessage(), e);
                   }
               }
           }
           JAVA
-
-          MAIN=android/app/src/main/java/com/avin/pricelist/MainActivity.java
-
-          if [ ! -f "$MAIN" ]; then
-            echo "MainActivity.java not found."
-            exit 1
-          fi
-
-          python3 - <<'PY'
+          sed -i "s/PKGNAME_PLACEHOLDER/$PKGNAME/" "$PKG/AvinGalleryPlugin.java"
+          python3 - <<'PYCODE'
           from pathlib import Path
-
-          p = Path('android/app/src/main/java/com/avin/pricelist/MainActivity.java')
-          code = p.read_text(encoding='utf-8')
-
-          if 'AvinGalleryPlugin' not in code:
-              code = code.replace(
-                  'import com.getcapacitor.BridgeActivity;',
-                  'import com.getcapacitor.BridgeActivity;\nimport com.avin.pricelist.AvinGalleryPlugin;'
-              )
-
-              code = code.replace(
-                  'super.onCreate(savedInstanceState);',
-                  'registerPlugin(AvinGalleryPlugin.class);\n        super.onCreate(savedInstanceState);'
-              )
-
-          p.write_text(code, encoding='utf-8')
-          print('AvinGalleryPlugin registered.')
-          PY
-
-      # ساخت آیکون برنامه
+          import subprocess
+          found = subprocess.check_output(['find','android/app/src/main/java','-name','MainActivity.java']).decode().split()[0]
+          activity = Path(found)
+          code = activity.read_text(encoding='utf-8')
+          if 'registerPlugin(AvinGalleryPlugin.class)' not in code:
+              if 'import android.os.Bundle;' not in code:
+                  code = code.replace('import com.getcapacitor.BridgeActivity;', 'import android.os.Bundle;\nimport com.getcapacitor.BridgeActivity;')
+              marker = 'public class MainActivity extends BridgeActivity {'
+              if marker not in code:
+                  raise SystemExit('MainActivity format was unexpected; gallery plugin was not registered.')
+              code = code.replace(marker, marker + '\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        registerPlugin(AvinGalleryPlugin.class);\n        super.onCreate(savedInstanceState);\n    }', 1)
+              activity.write_text(code, encoding='utf-8')
+          manifest = Path('android/app/src/main/AndroidManifest.xml')
+          xml = manifest.read_text(encoding='utf-8')
+          permission = '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />'
+          if permission not in xml:
+              xml = xml.replace('<application', permission + '\n    <application', 1)
+              manifest.write_text(xml, encoding='utf-8')
+          print('Registered AvinGallery MediaStore plugin and legacy storage permission.')
+          PYCODE
       - name: Set app icon
         run: |
           ICON=$(ls *.png 2>/dev/null | head -1)
-
           if [ -n "$ICON" ]; then
             RES=android/app/src/main/res
             rm -rf $RES/mipmap-anydpi-v26
-
             for pair in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
-              d=${pair%%:*}
-              s=${pair##*:}
-
-              convert "$ICON" -resize ${s}x${s} \
-                $RES/mipmap-$d/ic_launcher.png
-
-              cp $RES/mipmap-$d/ic_launcher.png \
-                $RES/mipmap-$d/ic_launcher_round.png
+              d=${pair%%:*}; s=${pair##*:}
+              convert "$ICON" -resize ${s}x${s} $RES/mipmap-$d/ic_launcher.png
+              cp $RES/mipmap-$d/ic_launcher.png $RES/mipmap-$d/ic_launcher_round.png
             done
           fi
-
       - run: npx cap sync android
-
-      # ساخت APK
       - name: Build debug APK
         working-directory: android
         run: ./gradlew assembleDebug
-
       - uses: actions/upload-artifact@v4
         with:
           name: avin-apk
