@@ -22,66 +22,227 @@ jobs:
 
       - run: npm install
 
-      - name: Fix image sharing MIME type
+      # اصلاح ارسال هم‌زمان چند تصویر
+      - name: Fix multi-image sharing MIME type
         run: |
           python3 - <<'PY'
           from pathlib import Path
           import re
-          import sys
 
-          p = Path(
-              "node_modules/@capacitor/share/android/src/main/java/"
-              "com/capacitorjs/plugins/share/SharePlugin.java"
+          source = Path(
+              'node_modules/@capacitor/share/android/src/main/java/com/capacitorjs/plugins/share/SharePlugin.java'
           )
 
-          if not p.exists():
-              sys.exit("ERROR: Capacitor SharePlugin.java was not found.")
+          if not source.is_file():
+              raise SystemExit('Capacitor SharePlugin.java not found.')
 
-          source = p.read_text(encoding="utf-8")
+          code = source.read_text(encoding='utf-8')
 
-          pattern = r'if\s*\(\s*type\s*==\s*null\s*\|\|\s*filesList\.size\(\)\s*>\s*1\s*\)'
-
-          updated, count = re.subn(
-              pattern,
-              'if (type == null)',
-              source,
-              count=1
+          pattern = re.compile(
+              r'if\s*\(\s*type\s*==\s*null\s*\|\|\s*filesList\.size\(\)\s*>\s*1\s*\)\s*\{\s*type\s*=\s*"\*/\*"\s*;\s*\}',
+              re.MULTILINE
           )
+
+          replacement = '''if (type == null) {
+                              type = "*/*";
+                          } else if (filesList.size() > 1 && type.startsWith("image/")) {
+                              type = "image/*";
+                          }'''
+
+          code, count = pattern.subn(replacement, code, count=1)
 
           if count != 1:
-              sys.exit("ERROR: Expected MIME type condition was not found. Build stopped.")
+              raise SystemExit('Sharing MIME patch failed.')
 
-          p.write_text(updated, encoding="utf-8")
-          print("Image sharing MIME type patch applied successfully.")
+          source.write_text(code, encoding='utf-8')
+          print('Multi-image sharing fixed.')
           PY
 
+      # آماده‌سازی فایل‌های برنامه
       - name: Prepare www
         run: |
           mkdir -p www/libs
           cp index.html native-bridge.js www/
           cp node_modules/xlsx/dist/xlsx.full.min.js www/libs/
           cp node_modules/html2canvas/dist/html2canvas.min.js www/libs/
+
           H=node_modules/html-to-image/dist/html-to-image.min.js
-          if [ ! -f "$H" ]; then H=node_modules/html-to-image/dist/html-to-image.js; fi
+          if [ ! -f "$H" ]; then
+            H=node_modules/html-to-image/dist/html-to-image.js
+          fi
+
           cp "$H" www/libs/html-to-image.min.js
 
       - run: npx cap add android
 
+      # افزونه بومی ذخیره مستقیم در گالری
+      - name: Add native Avin gallery saver
+        run: |
+          mkdir -p android/app/src/main/java/com/avin/pricelist
+
+          cat > android/app/src/main/java/com/avin/pricelist/AvinGalleryPlugin.java <<'JAVA'
+          package com.avin.pricelist;
+
+          import android.content.ContentValues;
+          import android.provider.MediaStore;
+          import android.os.Build;
+          import android.os.Environment;
+          import android.net.Uri;
+          import android.content.ContentResolver;
+          import android.content.Context;
+          import android.Manifest;
+
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+          import com.getcapacitor.annotation.Permission;
+          import com.getcapacitor.JSObject;
+
+          import java.io.OutputStream;
+          import java.util.Base64;
+
+          @CapacitorPlugin(
+              name = "AvinGallery",
+              permissions = {
+                  @Permission(
+                      alias = "storage",
+                      strings = { Manifest.permission.WRITE_EXTERNAL_STORAGE }
+                  )
+              }
+          )
+          public class AvinGalleryPlugin extends Plugin {
+
+              @PluginMethod
+              public void saveImage(PluginCall call) {
+                  String base64 = call.getString("base64");
+                  String filename = call.getString("filename", "Avin.png");
+
+                  if (base64 == null || base64.isEmpty()) {
+                      call.reject("تصویر معتبر نیست.");
+                      return;
+                  }
+
+                  try {
+                      String clean = base64.contains(",")
+                          ? base64.substring(base64.indexOf(",") + 1)
+                          : base64;
+
+                      byte[] bytes = Base64.getDecoder().decode(clean);
+
+                      ContentResolver resolver =
+                          getContext().getContentResolver();
+
+                      ContentValues values = new ContentValues();
+                      values.put(MediaStore.Images.Media.DISPLAY_NAME, filename);
+                      values.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
+
+                      if (Build.VERSION.SDK_INT >= 29) {
+                          values.put(
+                              MediaStore.Images.Media.RELATIVE_PATH,
+                              Environment.DIRECTORY_PICTURES + "/Avin"
+                          );
+                          values.put(
+                              MediaStore.Images.Media.IS_PENDING,
+                              1
+                          );
+                      }
+
+                      Uri uri = resolver.insert(
+                          MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                          values
+                      );
+
+                      if (uri == null) {
+                          call.reject("ذخیره تصویر در گالری انجام نشد.");
+                          return;
+                      }
+
+                      OutputStream stream = resolver.openOutputStream(uri);
+
+                      if (stream == null) {
+                          resolver.delete(uri, null, null);
+                          call.reject("امکان نوشتن تصویر وجود ندارد.");
+                          return;
+                      }
+
+                      stream.write(bytes);
+                      stream.close();
+
+                      if (Build.VERSION.SDK_INT >= 29) {
+                          ContentValues update = new ContentValues();
+                          update.put(
+                              MediaStore.Images.Media.IS_PENDING,
+                              0
+                          );
+                          resolver.update(uri, update, null, null);
+                      }
+
+                      JSObject result = new JSObject();
+                      result.put("success", true);
+                      result.put("uri", uri.toString());
+
+                      call.resolve(result);
+
+                  } catch (Exception e) {
+                      call.reject("خطا در ذخیره تصویر: " + e.getMessage());
+                  }
+              }
+          }
+          JAVA
+
+          MAIN=android/app/src/main/java/com/avin/pricelist/MainActivity.java
+
+          if [ ! -f "$MAIN" ]; then
+            echo "MainActivity.java not found."
+            exit 1
+          fi
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path('android/app/src/main/java/com/avin/pricelist/MainActivity.java')
+          code = p.read_text(encoding='utf-8')
+
+          if 'AvinGalleryPlugin' not in code:
+              code = code.replace(
+                  'import com.getcapacitor.BridgeActivity;',
+                  'import com.getcapacitor.BridgeActivity;\nimport com.avin.pricelist.AvinGalleryPlugin;'
+              )
+
+              code = code.replace(
+                  'super.onCreate(savedInstanceState);',
+                  'registerPlugin(AvinGalleryPlugin.class);\n        super.onCreate(savedInstanceState);'
+              )
+
+          p.write_text(code, encoding='utf-8')
+          print('AvinGalleryPlugin registered.')
+          PY
+
+      # ساخت آیکون برنامه
       - name: Set app icon
         run: |
           ICON=$(ls *.png 2>/dev/null | head -1)
+
           if [ -n "$ICON" ]; then
             RES=android/app/src/main/res
             rm -rf $RES/mipmap-anydpi-v26
+
             for pair in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
-              d=${pair%%:*}; s=${pair##*:}
-              convert "$ICON" -resize ${s}x${s} $RES/mipmap-$d/ic_launcher.png
-              cp $RES/mipmap-$d/ic_launcher.png $RES/mipmap-$d/ic_launcher_round.png
+              d=${pair%%:*}
+              s=${pair##*:}
+
+              convert "$ICON" -resize ${s}x${s} \
+                $RES/mipmap-$d/ic_launcher.png
+
+              cp $RES/mipmap-$d/ic_launcher.png \
+                $RES/mipmap-$d/ic_launcher_round.png
             done
           fi
 
       - run: npx cap sync android
 
+      # ساخت APK
       - name: Build debug APK
         working-directory: android
         run: ./gradlew assembleDebug
