@@ -183,7 +183,8 @@ jobs:
               marker = 'public class MainActivity extends BridgeActivity {'
               if marker not in code:
                   raise SystemExit('MainActivity format was unexpected; gallery plugin was not registered.')
-              code = code.replace(marker, marker + '\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        registerPlugin(AvinGalleryPlugin.class);\n        super.onCreate(savedInstanceState);\n    }', 1)
+              code = code.replace('import com.getcapacitor.BridgeActivity;', 'import androidx.activity.OnBackPressedCallback;\nimport com.getcapacitor.BridgeActivity;', 1)
+              code = code.replace(marker, marker + '\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        registerPlugin(AvinGalleryPlugin.class);\n        super.onCreate(savedInstanceState);\n        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {\n            @Override\n            public void handleOnBackPressed() {\n                getBridge().getWebView().evaluateJavascript("window.handleAndroidBack && window.handleAndroidBack();", null);\n            }\n        });\n    }', 1)
               activity.write_text(code, encoding='utf-8')
           manifest = Path('android/app/src/main/AndroidManifest.xml')
           xml = manifest.read_text(encoding='utf-8')
