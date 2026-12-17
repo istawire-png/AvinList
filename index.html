@@ -194,6 +194,13 @@ body.final-preview .main{gap:0}
 .paper.editing .paper-part.selected{outline:2px solid var(--accent)}
 .paper.editing .p-table{cursor:grab}.paper.editing .p-table table{pointer-events:none}
 .paper:not(.editing) .paper-part{cursor:default; user-select:text; touch-action:auto}
+.layout-move-pad{display:none;position:absolute;z-index:100;grid-template-columns:repeat(3,30px);grid-template-rows:repeat(3,30px);gap:3px;padding:5px;border:1px solid rgba(8,127,104,.45);border-radius:12px;background:rgba(255,255,255,.96);box-shadow:0 5px 18px rgba(0,0,0,.24);direction:ltr;touch-action:manipulation}
+.layout-move-pad.visible{display:grid}
+.layout-move-pad button{width:30px;height:30px;border:0;border-radius:8px;background:#087f68;color:#fff;font-size:17px;font-weight:900;line-height:1;cursor:pointer;display:grid;place-items:center;padding:0}
+.layout-move-pad button:active{background:#065f4e;transform:scale(.94)}
+.layout-move-pad .pad-up{grid-column:2;grid-row:1}.layout-move-pad .pad-left{grid-column:1;grid-row:2}.layout-move-pad .pad-center{grid-column:2;grid-row:2;background:#e8f3f0;color:#087f68;font-size:10px}.layout-move-pad .pad-right{grid-column:3;grid-row:2}.layout-move-pad .pad-down{grid-column:2;grid-row:3}
+.paper:not(.editing) .layout-move-pad{display:none!important}
+#layoutToggle[aria-pressed="true"]{background:var(--primary)!important;color:#fff;border-color:transparent}
 
 .p-brand{top:7%; right:7%; width:48%; height:13%; display:flex; align-items:center; gap:3%;}
 .logo-box{width:17%; aspect-ratio:1; border-radius:15%; background:var(--accent); color:white; display:grid; place-items:center; font-size:5cqw; font-weight:900; flex:none; position:relative; overflow:visible; transform-origin:center center;}
@@ -997,7 +1004,7 @@ let products = JSON.parse(localStorage.getItem('avin_products') || '[]');
 products.forEach(p => { if (p.qty === undefined) p.qty = p.unit || ''; if (p.note === undefined) p.note = ''; });
 let archives = JSON.parse(localStorage.getItem('avin_archives') || '[]');
 
-let selected=null, layoutMode=false, zoomValue=100, dragState=null;
+let selected=null, layoutMode=false, zoomValue=100, dragState=null, selectedLayoutPart=null;
 let mediaAssets={logo:'', header:''};
 let headerImageShape = ['rounded-bottom','rectangle','rounded-all','oval','circle'].includes(localStorage.getItem('avin_headerImageShape')) ? localStorage.getItem('avin_headerImageShape') : 'rounded-bottom';
 let logoHiddenByUser=false;
@@ -1336,9 +1343,17 @@ function redo() {
 }
 
 function syncText(id, v) {
-    if (!allowEditing()) return; 
-    let els = document.querySelectorAll('#'+id);
-    els.forEach(el => el.textContent = toPersianDigits(v));
+    if (!allowEditing()) return;
+    const els = document.querySelectorAll('#'+id);
+    els.forEach(el => {
+        if (id === 'paperIntro') {
+            const handle = el.querySelector('.resize-handle');
+            el.textContent = toPersianDigits(v);
+            if (handle) el.appendChild(handle);
+        } else {
+            el.textContent = toPersianDigits(v);
+        }
+    });
     if (id === 'paperPhone') document.querySelectorAll('[data-field="phone"]').forEach(el => el.style.display = String(v).trim() ? '' : 'none');
     if (id === 'paperWeb') document.querySelectorAll('[data-field="website"]').forEach(el => el.style.display = String(v).trim() ? '' : 'none');
 }
@@ -1487,15 +1502,20 @@ function resetColumnSettings() { if (!allowEditing()) return;
 function renderTemplates(){ $('templateBox').innerHTML=templates.map((t,i)=>`<button class="template ${currentTemplate==='template-'+(i+1)?'active':''}" onclick="setTemplate(${i+1},this)"><span class="template-preview"></span><span><b>${t}</b><small>طرح ${String(i+1).padStart(2,'0')}</small></span></button>`).join('') }
 function setTemplate(n,el){
     if (!allowEditing()) return;
+    // اطلاعات کسب‌وکار، به‌ویژه توضیح کوتاه، مستقل از قالب نگهداری می‌شوند.
+    const businessDataBeforeTemplate = getBusinessData();
     currentTemplate = 'template-'+n;
     document.querySelectorAll('.paper').forEach(p => {
         p.className = p.className.replace(/template-\d+/g, '');
         p.classList.add(currentTemplate);
     });
     document.querySelectorAll('.template').forEach(x=>x.classList.remove('active'));
-    el.classList.add('active');
+    if (el) el.classList.add('active');
+    setBusinessData(businessDataBeforeTemplate);
     toast('قالب «'+templates[n-1]+'» اعمال شد.');
     saveState();
+    persistWorkingDraft();
+    settingsDraftSnapshot = null;
     document.querySelectorAll('.settings-modal-back.show').forEach(modal => modal.classList.remove('show'));
     unlockSettingsPageScroll();
     renderPaper();
@@ -1529,6 +1549,7 @@ function renderPaper(){
     for(let p=0; p<totalPages; p++) {
         const paperDiv = document.createElement('div');
         paperDiv.className = `paper ${currentTemplate} header-shape-${headerImageShape}`;
+        if (layoutMode) paperDiv.classList.add('editing');
         paperDiv.setAttribute('dir', 'rtl');
         if(mediaAssets.header) paperDiv.classList.add('has-header-image');
         const rowsSlice = rows.slice(p * rowsPerPage, Math.min((p + 1) * rowsPerPage, printableRowCount));
@@ -1564,8 +1585,27 @@ function renderPaper(){
                 </div>
                 <div class="paper-part p-watermark" data-part="watermark" style="z-index:3" id="paperWatermark">${esc(toPersianDigits(biz.watermarkInput))}<i class="resize-handle"></i></div>
             </div>`;
+        const movePad = document.createElement('div');
+        movePad.className = 'layout-move-pad';
+        movePad.setAttribute('role', 'group');
+        movePad.setAttribute('aria-label', 'جابجایی چهارجهته بخش انتخاب‌شده');
+        movePad.innerHTML = `
+            <button type="button" class="pad-up" data-move="up" aria-label="بالا">↑</button>
+            <button type="button" class="pad-left" data-move="left" aria-label="چپ">←</button>
+            <button type="button" class="pad-center" tabindex="-1" aria-hidden="true">✥</button>
+            <button type="button" class="pad-right" data-move="right" aria-label="راست">→</button>
+            <button type="button" class="pad-down" data-move="down" aria-label="پایین">↓</button>`;
+        movePad.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); });
+        movePad.addEventListener('click', e => {
+            const button = e.target.closest('button[data-move]');
+            if (!button) return;
+            e.preventDefault(); e.stopPropagation();
+            moveSelectedPart(button.dataset.move);
+        });
+        paperDiv.appendChild(movePad);
         wrap.appendChild(paperDiv);
     }
+    selectedLayoutPart = null;
     setLogoTransform();
     attachDragListeners();
 }
@@ -2053,10 +2093,76 @@ async function shareImage() {
 }
 
 // --- اصلاح چیدمان و تغییر سایز با فونت و همگام‌سازی بین صفحات ---
+function updateLayoutToggle() {
+    const button = $('layoutToggle');
+    if (!button) return;
+    button.textContent = layoutMode ? '⌖ ویرایش چیدمان: روشن' : '⌖ ویرایش چیدمان: خاموش';
+    button.setAttribute('aria-pressed', layoutMode ? 'true' : 'false');
+    button.style.background = layoutMode ? 'var(--primary)' : 'rgba(255,255,255,0.08)';
+}
+function selectLayoutPart(el) {
+    if (!layoutMode || !el) return;
+    document.querySelectorAll('.paper-part.selected').forEach(x => x.classList.remove('selected'));
+    document.querySelectorAll('.layout-move-pad').forEach(x => x.classList.remove('visible'));
+    selectedLayoutPart = el;
+    el.classList.add('selected');
+    const paper = el.closest('.paper');
+    const pad = paper && paper.querySelector('.layout-move-pad');
+    if (pad) {
+        pad.classList.add('visible');
+        positionLayoutMovePad(el, pad, paper);
+    }
+}
+function positionLayoutMovePad(el, pad, paper) {
+    if (!el || !pad || !paper || !pad.classList.contains('visible')) return;
+    const pr = paper.getBoundingClientRect();
+    const er = el.getBoundingClientRect();
+    const padW = pad.offsetWidth || 106;
+    const padH = pad.offsetHeight || 106;
+    const centerX = er.left - pr.left + er.width / 2;
+    const preferredTop = er.top - pr.top - padH - 8;
+    const left = Math.max(4, Math.min(pr.width - padW - 4, centerX - padW / 2));
+    const top = Math.max(4, Math.min(pr.height - padH - 4, preferredTop < 4 ? er.bottom - pr.top + 8 : preferredTop));
+    pad.style.left = left + 'px';
+    pad.style.top = top + 'px';
+}
+function moveSelectedPart(direction) {
+    if (!allowEditing() || !layoutMode || !selectedLayoutPart) return;
+    const el = selectedLayoutPart;
+    const paper = el.closest('.paper');
+    if (!paper) return;
+    const pr = paper.getBoundingClientRect();
+    const er = el.getBoundingClientRect();
+    const currentLeft = parseFloat(el.style.left) || ((er.left - pr.left) / pr.width * 100);
+    const currentTop = parseFloat(el.style.top) || ((er.top - pr.top) / pr.height * 100);
+    const step = 1.5;
+    let left = currentLeft, top = currentTop;
+    if (direction === 'up') top -= step;
+    else if (direction === 'down') top += step;
+    else if (direction === 'left') left -= step;
+    else if (direction === 'right') left += step;
+    left = Math.max(0, Math.min(95, left));
+    top = Math.max(0, Math.min(96, top));
+    const partName = el.dataset.part;
+    document.querySelectorAll('.paper-part[data-part="' + partName + '"]').forEach(part => {
+        part.style.left = left + '%';
+        part.style.top = top + '%';
+        part.style.right = 'auto';
+    });
+    layoutStyles[partName] = { ...layoutStyles[partName], left:left+'%', top:top+'%', right:'auto' };
+    const pad = paper.querySelector('.layout-move-pad');
+    positionLayoutMovePad(el, pad, paper);
+    if (typeof persistWorkingDraft === 'function') persistWorkingDraft();
+}
 function toggleLayout() { if (!allowEditing()) return;
-    layoutMode = !layoutMode; 
+    layoutMode = !layoutMode;
     document.querySelectorAll('.paper').forEach(p => p.classList.toggle('editing', layoutMode));
-    $('layoutToggle').style.background = layoutMode ? 'var(--primary)' : 'rgba(255,255,255,0.08)';
+    if (!layoutMode) {
+        document.querySelectorAll('.paper-part.selected').forEach(x => x.classList.remove('selected'));
+        document.querySelectorAll('.layout-move-pad').forEach(x => x.classList.remove('visible'));
+        selectedLayoutPart = null;
+    }
+    updateLayoutToggle();
     toast(layoutMode ? 'حالت چیدمان روشن شد.' : 'حالت چیدمان خاموش شد.');
 }
 function resetLayout() { if (!allowEditing()) return;
@@ -2075,7 +2181,8 @@ let layoutStyles = {};
 function attachDragListeners() {
     document.querySelectorAll('.paper-part').forEach(el => {
         el.addEventListener('pointerdown', e => {
-            if(editingIsLocked() || !layoutMode) return; 
+            if(editingIsLocked() || !layoutMode) return;
+            selectLayoutPart(el);
             
             if(e.target.closest('.logo-box')) {
                 e.preventDefault();
@@ -2182,8 +2289,14 @@ function attachDragListeners() {
                 }
             });
         });
-        let end = () => { if(dragState?.el === el) dragState = null; };
-        el.addEventListener('pointerup', end); 
+        let end = () => {
+            if (dragState?.el === el) dragState = null;
+            const paper = el.closest('.paper');
+            const pad = paper && paper.querySelector('.layout-move-pad');
+            if (selectedLayoutPart === el) positionLayoutMovePad(el, pad, paper);
+            if (typeof persistWorkingDraft === 'function' && layoutMode) persistWorkingDraft();
+        };
+        el.addEventListener('pointerup', end);
         el.addEventListener('pointercancel', end);
     });
 }
@@ -2251,6 +2364,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     renderArchive();
     if (archives.length && localStorage.getItem('avin_free_list_used') !== '1') localStorage.setItem('avin_free_list_used', '1');
     renderPaper();
+    updateLayoutToggle();
     updateStats();
     updateLicenseStatus();
     if (subscriptionHasExpired()) go('license');

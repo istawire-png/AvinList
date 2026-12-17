@@ -19,12 +19,20 @@
         return true;
       }
     },
-    // ارسال چند تصویر با منوی اشتراک‌گذاری اندروید
+    // ارسال تصاویر با MIME واقعی؛ اصلاح نوع کلی اشتراک‌گذاری چند تصویر در مرحله ساخت APK انجام می‌شود.
     async shareFiles(json, title) {
       const items = JSON.parse(json);
+      if (!Array.isArray(items) || !items.length) throw new Error('تصویری برای ارسال وجود ندارد.');
       const uris = [];
-      for (const it of items) uris.push(await writeCache(it.base64, it.name));
-      await P().Share.share({ title: title || 'لیست قیمت آوین', files: uris, dialogTitle: title || 'ارسال' });
+      for (const it of items) {
+        if (!it || !it.base64 || !it.name) throw new Error('اطلاعات یکی از تصاویر ناقص است.');
+        uris.push(await writeCache(it.base64, it.name));
+      }
+      await P().Share.share({
+        title: title || 'لیست قیمت آوین',
+        files: uris,
+        dialogTitle: title || 'ارسال تصویر'
+      });
       return true;
     }
   };
