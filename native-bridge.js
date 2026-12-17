@@ -1,6 +1,13 @@
 // پل ارتباطی آوین با قابلیت‌های بومی اندروید (Capacitor)
 (function () {
-  function P() { return (window.Capacitor && window.Capacitor.Plugins) || {}; }
+  function P() {
+    const base = (window.Capacitor && window.Capacitor.Plugins) || {};
+    // افزونه‌ی بومی را در صورت نبودن در Plugins، صریحاً ثبت می‌کنیم.
+    if (!base.AvinGallery && window.Capacitor && typeof window.Capacitor.registerPlugin === 'function') {
+      try { base.AvinGallery = window.Capacitor.registerPlugin('AvinGallery'); } catch (e) {}
+    }
+    return base;
+  }
   if (!window.Capacitor || !(window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) return;
 
   async function writeCache(base64, name) {
@@ -17,7 +24,13 @@
       if (!gallery || typeof gallery.saveImage !== 'function') {
         throw new Error('افزونه ذخیره گالری در این APK نیست؛ APK را دوباره بسازید.');
       }
-      const result = await gallery.saveImage({ data: base64, filename: filename || 'avin-image.png' });
+      let result;
+      try {
+        result = await gallery.saveImage({ data: base64, filename: filename || 'avin-image.png' });
+      } catch (err) {
+        const m = (err && (err.message || err.errorMessage)) || String(err);
+        throw new Error(/not implemented|UNIMPLEMENTED/i.test(m) ? 'افزونه گالری در APK ثبت نشده؛ Build را با workflow جدید دوباره اجرا کنید.' : m);
+      }
       if (!result || result.success !== true) throw new Error('ذخیره تصویر در گالری تأیید نشد.');
       return true;
     },

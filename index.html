@@ -2146,7 +2146,7 @@ async function downloadImage() {
             ? 'کتابخانه‌های خروجی تصویر بارگذاری نشده‌اند؛ اتصال اینترنت را بررسی کنید.'
             : (e.message === 'native-gallery-save-failed' || e.message === 'gallery-plugin-unavailable'
                 ? 'ذخیره تصویر در گالری انجام نشد: ' + (e.nativeMessage || e.message)
-                : 'ساخت تصویر ناموفق بود؛ تصویر لوگو یا سربرگ را بررسی کنید.'));
+                : 'ذخیره تصویر ناموفق بود: ' + ((e && (e.message || e.errorMessage)) || 'خطای نامشخص')));
     }
 }
 async function shareImage() {
