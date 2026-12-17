@@ -594,11 +594,50 @@ body{
 @media(max-width:600px){.settings-modal-actions{bottom:-13px;margin-left:-8px;margin-right:-8px;padding-left:10px;padding-right:10px}.settings-modal-actions .btn{min-height:50px}}
 </style>
 
+
+<style id="avin-v28-polish">
+/* نسخه ۲۸: ظاهر مدرن‌تر، نوار پایین موبایل، اسپلش پویا */
+#avinSplash .splash-card>*{opacity:0;transform:translateY(14px);animation:avinRise .8s cubic-bezier(.2,.8,.2,1) forwards}
+#avinSplash .splash-logo{animation-delay:.1s;animation-name:avinRise,avinGlow;animation-duration:.8s,2.6s;animation-iteration-count:1,infinite;animation-delay:.1s,.9s}
+#avinSplash .splash-name{animation-delay:.45s;font-size:34px;background:linear-gradient(90deg,#fff,#bff5ee,#fff);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;background-size:200% 100%}
+#avinSplash .splash-caption{animation-delay:.8s}
+#avinSplash .splash-credit{animation-delay:1.3s;font-size:13px}
+#avinSplash .splash-credit span{font-size:11px}
+#avinSplash .splash-loader{animation-delay:1.7s}
+@keyframes avinRise{to{opacity:1;transform:none}}
+@keyframes avinGlow{0%,100%{box-shadow:0 12px 45px #0008,0 0 0 0 rgba(100,215,202,.35)}50%{box-shadow:0 12px 45px #0008,0 0 0 16px rgba(100,215,202,0)}}
+.btn,.nav button,.template,.settings-menu-item,.stat,.archive-card{transition:transform .18s ease,box-shadow .2s ease,background .2s ease,border-color .2s ease}
+.btn:active,.nav button:active,.settings-menu-item:active{transform:scale(.97)}
+.stat:hover{transform:translateY(-3px);border-color:rgba(100,215,202,.28)}
+.glass,.stat,.ins-card,.workspace{border-radius:20px}
+.paper{box-shadow:0 22px 60px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.04)}
+.toast{border-radius:999px;padding:12px 22px;backdrop-filter:blur(8px)}
+.bottom-nav{display:none}
+@media(max-width:760px){
+  .app{padding-bottom:84px}
+  .sidebar .nav:first-of-type{display:none}
+  .bottom-nav{display:flex;position:fixed;z-index:9000;left:0;right:0;bottom:0;justify-content:space-around;align-items:stretch;gap:2px;padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:rgba(12,26,35,.94);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-top:1px solid rgba(168,210,215,.14)}
+  .bottom-nav button{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 2px;border-radius:14px;color:#9fb4bd;font-size:10.5px;font-weight:700}
+  .bottom-nav button i{font-style:normal;font-size:19px;line-height:1}
+  .bottom-nav button.active{color:#fff;background:linear-gradient(180deg,rgba(35,178,169,.28),rgba(35,178,169,.08))}
+  .bottom-nav button.active i{color:#5fd8cd}
+  body.final-preview .bottom-nav,body.settings-open .bottom-nav{display:none}
+  .toast{bottom:92px}
+  .welcome h1{font-size:20px}
+}
+</style>
 </head>
 <body>
 <script>window.__avinSplashStartedAt = Date.now();</script>
 <div id="avinSplash" role="status" aria-label="در حال بارگذاری آوین"><div class="splash-card"><div class="splash-logo">آ</div><div class="splash-name">آوین</div><div class="splash-caption">استودیوی طراحی لیست قیمت</div><div class="splash-credit"><span>طراحی و توسعه</span>ماهان ملک‌زاده</div><div class="splash-loader"></div></div></div>
 
+<nav class="bottom-nav" id="bottomNav" aria-label="ناوبری اصلی">
+<button class="active" data-page="home"><i>▦</i>داشبورد</button>
+<button data-page="editor"><i>▤</i>طراحی</button>
+<button data-page="products"><i>◫</i>کالا</button>
+<button data-page="archive"><i>▣</i>آرشیو</button>
+<button data-page="settings"><i>⚙</i>تنظیمات</button>
+</nav>
 <div class="app">
 <aside class="sidebar glass" id="sidebar">
 <div class="brand">
@@ -1230,6 +1269,7 @@ function renderAppPage(p, allowReadOnly = false) {
     document.querySelectorAll('.page').forEach(x => x.classList.remove('active'));
     $(`${p}Page`).classList.add('active');
     document.querySelectorAll('.nav button').forEach(x => x.classList.toggle('active', x.dataset.page === p));
+    document.querySelectorAll('.bottom-nav button').forEach(x => x.classList.toggle('active', x.dataset.page === p));
     const names = {home:'داشبورد', editor:'استودیوی طراحی', products:'بانک کالا', archive:'آرشیو', license:'اشتراک', settings:'تنظیمات'};
     $('crumbName').textContent = names[p] || names.home;
     $('backBtn').style.display = (p === 'home') ? 'none' : 'flex';
@@ -1248,7 +1288,7 @@ function go(p, allowReadOnly = false) {
         try { history.pushState({avinApp:true, page:target, depth:avinPageStack.length-1}, '', '#'+target); } catch(_) {}
     }
 }
-document.querySelectorAll('.nav button').forEach(b => b.onclick = () => go(b.dataset.page));
+document.querySelectorAll('.nav button, .bottom-nav button').forEach(b => b.onclick = () => go(b.dataset.page));
 $('menuBtn').onclick = () => $('sidebar').classList.toggle('open');
 function closeTopOverlay() {
     // بستن بالاترین پنجره/منوی باز؛ اگر چیزی بسته شد true برمی‌گرداند
@@ -2510,7 +2550,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const splash = $('avinSplash');
     // لودینگ حداقل ۵٫۵ ثانیه نمایش داده می‌شود تا هم معرفی آوین و هم نام طراح فرصت دیده‌شدن داشته باشد.
     const splashStartedAt = window.__avinSplashStartedAt || Date.now();
-    const splashWait = Math.max(0, 2600 - (Date.now() - splashStartedAt));
+    const splashWait = Math.max(0, 5500 - (Date.now() - splashStartedAt));
     requestAnimationFrame(() => setTimeout(() => splash && splash.classList.add('is-hidden'), splashWait));
 });
 </script>
