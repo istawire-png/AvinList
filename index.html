@@ -1649,7 +1649,7 @@ function setTemplate(n,el){
     // اطلاعات کسب‌وکار، به‌ویژه توضیح کوتاه، مستقل از قالب نگهداری می‌شوند.
     const businessDataBeforeTemplate = getBusinessData();
     currentTemplate = 'template-'+n;
-    layoutStyles = {};
+    // چیدمان (جایگاه و اندازه اجزا) با عوض‌کردن قالب حفظ می‌شود.
     document.querySelectorAll('.paper').forEach(p => {
         p.className = p.className.replace(/template-\d+/g, '');
         p.classList.add(currentTemplate);
