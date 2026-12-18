@@ -1,6 +1,6 @@
 {
   "appId": "com.avin.pricelist",
-  "appName": "آوین",
+  "appName": "آوین لیست",
   "webDir": "www",
   "android": { "allowMixedContent": false }
 }
