@@ -686,6 +686,9 @@ h1,h2,h3{letter-spacing:-.2px}
   .modal:before{content:"";position:absolute;top:9px;left:50%;width:42px;height:4px;margin-left:-21px;border-radius:9px;background:rgba(255,255,255,.22)}
   .modal-actions .btn{flex:1;min-height:46px}
 }
+.p-logo .logo-box{width:100%;height:100%;aspect-ratio:auto;font-size:inherit}
+.logo-ph{width:17%;aspect-ratio:1;flex:none;visibility:hidden}.logo-ph.gone{display:none}
+.p-logo{z-index:6}
 #sidebarScrim{display:none}
 @media(max-width:760px){
   #sidebarScrim{position:fixed;inset:0;z-index:9998;background:rgba(3,10,14,.6);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);opacity:0;pointer-events:none;display:block;transition:opacity .25s ease}
@@ -1108,6 +1111,7 @@ let products = JSON.parse(localStorage.getItem('avin_products') || '[]');
 products.forEach(p => { if (p.qty === undefined) p.qty = p.unit || ''; if (p.note === undefined) p.note = ''; });
 let archives = JSON.parse(localStorage.getItem('avin_archives') || '[]');
 
+let layoutStyles = {};
 let selected=null, layoutMode=false, zoomValue=100, dragState=null, selectedLayoutPart=null;
 let mediaAssets={logo:'', header:''};
 let headerImageShape = ['rounded-bottom','rectangle','rounded-all','oval','circle'].includes(localStorage.getItem('avin_headerImageShape')) ? localStorage.getItem('avin_headerImageShape') : 'rounded-bottom';
@@ -1182,6 +1186,7 @@ function captureSettingsSnapshot() {
         mediaAssets: { ...mediaAssets },
         headerImageShape,
         logoTransform: { ...logoTransform },
+        layoutStyles: JSON.parse(JSON.stringify(layoutStyles)),
         logoHiddenByUser,
         pageHistory: JSON.parse(JSON.stringify(pageHistory)),
         historyIndex,
@@ -1203,6 +1208,7 @@ function restoreSettingsSnapshot() {
     mediaAssets = { ...s.mediaAssets };
     headerImageShape = s.headerImageShape;
     logoTransform = { ...s.logoTransform };
+    layoutStyles = JSON.parse(JSON.stringify(s.layoutStyles || {}));
     logoHiddenByUser = s.logoHiddenByUser;
     pageHistory = JSON.parse(JSON.stringify(s.pageHistory));
     historyIndex = s.historyIndex;
@@ -1329,7 +1335,8 @@ function updateRowsPerPage(val, final) {
 
 let avinPageStack = ['home'];
 let avinHandlingPop = false;
-function renderAppPage(p, allowReadOnly = false) {
+function renderAppPage() { const r = __renderAppPageOrig.apply(this, arguments); requestAnimationFrame(() => requestAnimationFrame(syncLogoParts)); return r; }
+function __renderAppPageOrig(p, allowReadOnly = false) {
     if (subscriptionHasExpired() && p !== 'license') { p = 'license'; allowReadOnly = false; }
     if (p === 'editor' && editingIsLocked() && !allowReadOnly) { denyEditing(); p = 'archive'; }
     if (!$(`${p}Page`)) p = 'home';
@@ -1411,7 +1418,8 @@ function persistWorkingDraft() {
             mediaAssets: (typeof mediaAssets !== 'undefined' ? mediaAssets : {logo:'',header:''}),
             headerImageShape: (typeof headerImageShape !== 'undefined' ? headerImageShape : 'rounded-bottom'),
             logoTransform: (typeof logoTransform !== 'undefined' ? logoTransform : {scale:100,x:0,y:0}),
-            logoHiddenByUser: (typeof logoHiddenByUser !== 'undefined' ? logoHiddenByUser : false)};
+            logoHiddenByUser: (typeof logoHiddenByUser !== 'undefined' ? logoHiddenByUser : false),
+            layoutStyles: layoutStyles};
         localStorage.setItem('avin_working_draft_v1', JSON.stringify(draft));
         return true;
     } catch (e) { console.warn('ذخیره پیش‌نویس ناموفق بود', e); return false; }
@@ -1429,6 +1437,7 @@ function restoreWorkingDraft() {
         if (d.headerImageShape) headerImageShape = d.headerImageShape;
         if (d.logoTransform) logoTransform = d.logoTransform;
         if (typeof d.logoHiddenByUser === 'boolean') logoHiddenByUser = d.logoHiddenByUser;
+        if (d.layoutStyles && typeof d.layoutStyles === 'object') layoutStyles = d.layoutStyles;
     } catch(e) { console.warn('بازیابی پیش‌نویس انجام نشد',e); }
 }
 let __lastBackAt = 0;
@@ -1506,7 +1515,8 @@ function setHeaderShape(shape) {
 function setLogoTransform() { 
     logoTransform.scale = Number($('logoScale').value) || 100; 
     document.querySelectorAll('.logo-box').forEach(logo => {
-        logo.style.transform = `translate(${logoTransform.x}px, ${logoTransform.y}px) scale(${logoTransform.scale / 100})`; 
+        logoTransform.x = 0; logoTransform.y = 0;
+        logo.style.transform = `scale(${logoTransform.scale / 100})`; 
     });
 }
 function resetLogoTransform() {
@@ -1639,6 +1649,7 @@ function setTemplate(n,el){
     // اطلاعات کسب‌وکار، به‌ویژه توضیح کوتاه، مستقل از قالب نگهداری می‌شوند.
     const businessDataBeforeTemplate = getBusinessData();
     currentTemplate = 'template-'+n;
+    layoutStyles = {};
     document.querySelectorAll('.paper').forEach(p => {
         p.className = p.className.replace(/template-\d+/g, '');
         p.classList.add(currentTemplate);
@@ -1701,8 +1712,9 @@ function renderPaper(){
         paperDiv.innerHTML = `
             <div class="paper-inner">
                 <div class="paper-part p-header-image" data-part="headerImage" style="display:${mediaAssets.header?'block':'none'};z-index:1;${headerImageShape === 'circle' ? 'left:39%;right:auto;top:3%;width:22%;height:15.56%;' : ''}">${mediaAssets.header ? `<img src="${mediaAssets.header}" alt="">` : ''}<i class="resize-handle" aria-label="تغییر اندازه تصویر"></i></div>
+                <div class="paper-part p-logo" data-part="logo" style="z-index:6;font-size:5cqw;${logoHiddenByUser && !mediaAssets.logo ? 'display:none;' : ''}"><div class="logo-box" id="paperLogo" style="">${mediaAssets.logo ? `<img class="paper-logo-img" src="${mediaAssets.logo}" alt="لوگو">` : 'آ'}</div><i class="resize-handle" aria-label="تغییر اندازه لوگو"></i></div>
                 <div class="paper-part p-brand" data-part="brand" style="z-index:3">
-                    <div class="logo-box" id="paperLogo" style="${logoHiddenByUser && !mediaAssets.logo ? 'display:none;' : ''}">${mediaAssets.logo ? `<img class="paper-logo-img" src="${mediaAssets.logo}" alt="لوگو">` : 'آ'}</div>
+                    <div class="logo-ph" style="${logoHiddenByUser && !mediaAssets.logo ? 'display:none;' : ''}"></div>
                     <div class="company"><span id="paperCompany">${esc(toPersianDigits(biz.companyInput || 'نام کسب‌وکار شما'))}</span><small id="paperTagline">${esc(toPersianDigits(biz.taglineInput))}</small><i class="resize-handle"></i></div>
                 </div>
                 <div class="paper-part p-meta" data-part="meta" style="z-index:3">تاریخ: <b>${dateText}</b><br><span class="optional-paper-field" data-field="phone" style="${biz.phoneInput.trim()?'':'display:none'}">تلفن: <span id="paperPhone">${esc(toPersianDigits(biz.phoneInput))}</span></span><br><span class="optional-paper-field" data-field="website" style="${biz.webInput.trim()?'':'display:none'}">وب‌سایت: <span id="paperWeb">${esc(toPersianDigits(biz.webInput))}</span></span>
@@ -1749,7 +1761,36 @@ function renderPaper(){
     selectedLayoutPart = null;
     setLogoTransform();
     attachDragListeners();
+    syncLogoParts();
 }
+// جایگاه اولیه لوگو از جای قبلی‌اش کنار نام کسب‌وکار محاسبه می‌شود؛ بعد از آن لوگو یک لایه‌ی مستقل است.
+function syncLogoParts() {
+    document.querySelectorAll('.paper').forEach(paper => {
+        const part = paper.querySelector('.p-logo');
+        const ph = paper.querySelector('.logo-ph');
+        const pr = paper.getBoundingClientRect();
+        if (!part || !pr.width) return;
+        part.style.transition = 'none';
+        if (ph && ph.offsetParent !== null && !ph.classList.contains('gone')) {
+            const r = ph.getBoundingClientRect();
+            if (r.width) {
+                part.style.left = ((r.left - pr.left) / pr.width * 100) + '%';
+                part.style.top = ((r.top - pr.top) / pr.height * 100) + '%';
+                part.style.width = (r.width / pr.width * 100) + '%';
+                part.style.height = (r.height / pr.height * 100) + '%';
+                part.style.right = 'auto';
+            }
+        }
+        const saved = layoutStyles.logo;
+        if (saved) Object.assign(part.style, saved);
+        paper.querySelectorAll('.paper-part').forEach(el => {
+            const key = el.dataset.part;
+            if (key && key !== 'logo' && layoutStyles[key]) Object.assign(el.style, layoutStyles[key]);
+        });
+        requestAnimationFrame(() => { part.style.transition = ''; });
+    });
+}
+window.addEventListener('resize', () => requestAnimationFrame(syncLogoParts));
 
 function addRow(){ if (!allowEditing()) return; 
     let newRow = {}; tableColumns.forEach(c => newRow[c.key] = '');
@@ -1902,7 +1943,7 @@ function saveArchive() {
         if (!accepted) return;
     }
     let name = $('titleInput').value.trim() || 'لیست قیمت';
-    let snap = { id: Date.now(), name, created: new Date().toISOString(), rows: JSON.parse(JSON.stringify(rows)), template: currentTemplate, company: $('companyInput').value, title: $('titleInput').value, businessData: getBusinessData(), mediaAssets: { ...mediaAssets }, headerImageShape: headerImageShape, columns: JSON.parse(JSON.stringify(tableColumns)), logoTransform: { ...logoTransform }, logoHiddenByUser: logoHiddenByUser, rowsPerPage: rowsPerPage, freeFirstList: isFirstFreeList };
+    let snap = { layoutStyles: JSON.parse(JSON.stringify(layoutStyles)), id: Date.now(), name, created: new Date().toISOString(), rows: JSON.parse(JSON.stringify(rows)), template: currentTemplate, company: $('companyInput').value, title: $('titleInput').value, businessData: getBusinessData(), mediaAssets: { ...mediaAssets }, headerImageShape: headerImageShape, columns: JSON.parse(JSON.stringify(tableColumns)), logoTransform: { ...logoTransform }, logoHiddenByUser: logoHiddenByUser, rowsPerPage: rowsPerPage, freeFirstList: isFirstFreeList };
     archives.unshift(snap);
     try {
         localStorage.setItem('avin_archives', JSON.stringify(archives));
@@ -1941,6 +1982,7 @@ function loadArchive(id) {
     logoHiddenByUser = !!a.logoHiddenByUser;
     if(a.columns) { tableColumns = migrateColumns(JSON.parse(JSON.stringify(a.columns))); renderColumnSettings(); }
     currentTemplate = a.template || 'template-1';
+    layoutStyles = a.layoutStyles ? JSON.parse(JSON.stringify(a.layoutStyles)) : {};
     if(a.logoTransform) { logoTransform = a.logoTransform; $('logoScale').value = logoTransform.scale; } else { resetLogoTransform(); }
     if(a.rowsPerPage) { rowsPerPage = a.rowsPerPage; if($('rowsPerPageInput')) $('rowsPerPageInput').value = rowsPerPage; }
     renderPaper(); document.querySelectorAll('.template').forEach((el, i) => el.classList.toggle('active', i === (parseInt(String(currentTemplate).split('-')[1],10)-1))); go('editor', true); updateStats(); toast(editingIsLocked() ? 'لیست در حالت فقط مشاهده باز شد.' : 'نسخه باز شد.');
@@ -2394,6 +2436,7 @@ function resetLayout() { if (!allowEditing()) return;
     openConfirm('جایگاه و اندازه اجزای برگه به حالت پیش‌فرض برگردد؟ متن‌ها، کالاها، تصاویر بارگذاری‌شده و قالب انتخابی شما حفظ می‌شوند.', () => {
         document.querySelectorAll('.paper-part').forEach(el => { el.style.cssText = ''; el.classList.remove('selected'); });
         resetLogoTransform();
+        layoutStyles = {};
         renderPaper(); // فقط جایگاه و اندازه اجزای طراحی به حالت اولیه برمی‌گردد.
         if (typeof persistWorkingDraft === 'function') persistWorkingDraft();
         toast('چیدمان به حالت پیش‌فرض برگشت.');
@@ -2401,38 +2444,12 @@ function resetLayout() { if (!allowEditing()) return;
 }
 function zoom(d){ zoomValue=Math.max(70,Math.min(130,zoomValue+d*10)); $('zoomLabel').textContent=toPersianDigits(zoomValue)+'٪'; document.querySelectorAll('.paper').forEach(p => p.style.width = `min(${zoomValue}%, 690px)`); }
 
-let layoutStyles = {};
-
 function attachDragListeners() {
     document.querySelectorAll('.paper-part').forEach(el => {
         el.addEventListener('pointerdown', e => {
             if(editingIsLocked() || !layoutMode) return;
             selectLayoutPart(el);
             
-            if(e.target.closest('.logo-box')) {
-                e.preventDefault();
-                e.stopPropagation();
-                
-                let logoBox = e.target.closest('.logo-box'); 
-                let style = window.getComputedStyle(logoBox); 
-                let matrix = new DOMMatrix(style.transform);
-                let startX = e.clientX, startY = e.clientY; 
-                let startTx = matrix.m41, startTy = matrix.m42;
-                
-                let moveHandler = ev => { 
-                    logoTransform.x = startTx + (ev.clientX - startX); 
-                    logoTransform.y = startTy + (ev.clientY - startY); 
-                    setLogoTransform(); 
-                };
-                let upHandler = () => { 
-                    document.removeEventListener('pointermove', moveHandler); 
-                    document.removeEventListener('pointerup', upHandler); 
-                };
-                document.addEventListener('pointermove', moveHandler); 
-                document.addEventListener('pointerup', upHandler); 
-                return;
-            }
-
             if(e.target.closest && e.target.closest('.resize-handle')) {
                 e.preventDefault();
                 e.stopPropagation();
@@ -2493,11 +2510,17 @@ function attachDragListeners() {
             } else {
                 let newW = Math.max(5, Math.min(100, dragState.w + dx));
                 let newH = Math.max(2, Math.min(90, dragState.h + dy));
+                if (el.dataset.part === 'logo') {
+                    const dyAsW = dy * (dragState.ph / dragState.pw);
+                    const d = Math.abs(dx) >= Math.abs(dyAsW) ? dx : dyAsW;
+                    newW = Math.max(5, Math.min(60, dragState.w + d));
+                    newH = newW * (dragState.pw / dragState.ph);
+                }
                 let ratio = newW / dragState.w;
                 el.style.width = newW + '%';
                 el.style.height = newH + '%';
                 el.style.fontSize = (dragState.startFont * ratio) + 'px';
-                layoutStyles[el.dataset.part] = { ...layoutStyles[el.dataset.part], width: newW+'%', height: newH+'%', fontSize: (dragState.startFont * ratio)+'px' };
+                layoutStyles[el.dataset.part] = { ...layoutStyles[el.dataset.part], width: newW+'%', height: newH+'%', fontSize: ((dragState.startFont * ratio) / (dragState.pw / 100))+'cqw' };
             }
             
             // اعمال همزمان به بقیه صفحات
