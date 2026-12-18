@@ -196,16 +196,36 @@ jobs:
           PYCODE
       - name: Set app icon
         run: |
-          ICON=$(ls *.png 2>/dev/null | head -1)
-          if [ -n "$ICON" ]; then
-            RES=android/app/src/main/res
-            rm -rf $RES/mipmap-anydpi-v26
-            for pair in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
-              d=${pair%%:*}; s=${pair##*:}
-              convert "$ICON" -resize ${s}x${s} $RES/mipmap-$d/ic_launcher.png
-              cp $RES/mipmap-$d/ic_launcher.png $RES/mipmap-$d/ic_launcher_round.png
-            done
-          fi
+          pip install pillow
+          python3 - <<'PYICON'
+          import glob, os, shutil
+          from PIL import Image, ImageDraw
+
+          files = sorted(glob.glob('*.png') + glob.glob('*.jpg') + glob.glob('*.jpeg'))
+          if not files:
+              print('No icon image found; keeping default icon.')
+              raise SystemExit(0)
+          src = Image.open(files[0]).convert('RGBA')
+          side = min(src.size)
+          left, top = (src.width - side) // 2, (src.height - side) // 2
+          src = src.crop((left, top, left + side, top + side))
+          res = 'android/app/src/main/res'
+          shutil.rmtree(res + '/mipmap-anydpi-v26', ignore_errors=True)
+          for dens, size in {'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'xxxhdpi': 192}.items():
+              folder = f'{res}/mipmap-{dens}'
+              os.makedirs(folder, exist_ok=True)
+              for old in glob.glob(folder + '/ic_launcher*.webp'):
+                  os.remove(old)
+              img = src.resize((size, size), Image.LANCZOS)
+              img.save(folder + '/ic_launcher.png')
+              mask = Image.new('L', (size * 4, size * 4), 0)
+              ImageDraw.Draw(mask).ellipse([0, 0, size * 4 - 1, size * 4 - 1], fill=255)
+              mask = mask.resize((size, size), Image.LANCZOS)
+              round_img = Image.new('RGBA', (size, size), (0, 0, 0, 0))
+              round_img.paste(img, (0, 0), mask)
+              round_img.save(folder + '/ic_launcher_round.png')
+          print('App icon set from', files[0])
+          PYICON
       - run: npx cap sync android
       - name: Build debug APK
         working-directory: android
